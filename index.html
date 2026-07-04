@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>恐竜レンガラン</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      min-height: 100%;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #1c271e;
+      background: #a6d7f0;
+      overflow: hidden;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      padding: 16px;
+    }
+
+    .game-shell {
+      width: min(100%, 980px);
+      display: grid;
+      gap: 12px;
+    }
+
+    .hud {
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      gap: 10px;
+      align-items: center;
+      color: #15351f;
+      font-weight: 800;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .title {
+      margin: 0;
+      font-size: clamp(20px, 4vw, 34px);
+      letter-spacing: 0;
+    }
+
+    .pill {
+      min-width: 96px;
+      padding: 8px 12px;
+      border: 2px solid rgba(20, 67, 41, 0.22);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.58);
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .stage-wrap {
+      position: relative;
+      overflow: hidden;
+      border: 4px solid #164328;
+      border-radius: 8px;
+      background: linear-gradient(#8fd2f4 0 67%, #77bd5e 67% 100%);
+      box-shadow: 0 18px 42px rgba(26, 65, 35, 0.24);
+      touch-action: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: transparent;
+    }
+
+    .message {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: rgba(255, 255, 255, 0.5);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 160ms ease;
+    }
+
+    .message.is-visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .panel {
+      width: min(92%, 430px);
+      padding: 22px;
+      border: 3px solid #18452b;
+      border-radius: 8px;
+      background: rgba(255, 252, 232, 0.96);
+      text-align: center;
+      box-shadow: 0 12px 28px rgba(29, 58, 28, 0.22);
+    }
+
+    .panel h2 {
+      margin: 0 0 8px;
+      font-size: clamp(24px, 5vw, 38px);
+      letter-spacing: 0;
+    }
+
+    .panel p {
+      margin: 0 0 16px;
+      line-height: 1.7;
+      font-weight: 700;
+    }
+
+    .button {
+      border: 0;
+      border-radius: 8px;
+      padding: 12px 18px;
+      color: white;
+      background: #1f7a43;
+      font: inherit;
+      font-weight: 900;
+      cursor: pointer;
+      box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.24);
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .control-btn {
+      min-height: 56px;
+      border: 2px solid rgba(20, 67, 41, 0.28);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.72);
+      color: #15351f;
+      font-size: 28px;
+      font-weight: 900;
+      touch-action: manipulation;
+      user-select: none;
+    }
+
+    @media (min-width: 720px) {
+      .controls {
+        display: none;
+      }
+    }
+
+    @media (max-width: 620px) {
+      body {
+        padding: 10px;
+      }
+
+      .hud {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .title {
+        grid-column: 1 / -1;
+      }
+
+      .pill {
+        min-width: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="game-shell" aria-label="恐竜がレンガをよけてゴールを目指すゲーム">
+    <div class="hud">
+      <h1 class="title">恐竜レンガラン</h1>
+      <div class="pill">きょり <span id="distance">0</span>m</div>
+      <div class="pill">ライフ <span id="lives">3</span></div>
+    </div>
+
+    <section class="stage-wrap">
+      <canvas id="game" width="960" height="540"></canvas>
+      <div class="message is-visible" id="message">
+        <div class="panel">
+          <h2 id="messageTitle">スタート!</h2>
+          <p id="messageText">横に走る恐竜を動かして、レンガの障害物をよけながらゴールへ進もう。</p>
+          <button class="button" id="restartButton" type="button">はじめる</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="controls" aria-label="スマホ操作">
+      <button class="control-btn" data-key="ArrowLeft" type="button" aria-label="左へ移動">←</button>
+      <button class="control-btn" data-key="ArrowUp" type="button" aria-label="ジャンプ">↑</button>
+      <button class="control-btn" data-key="ArrowRight" type="button" aria-label="右へ移動">→</button>
+    </div>
+  </main>
+
+  <script>
+    const canvas = document.querySelector("#game");
+    const ctx = canvas.getContext("2d");
+    const distanceText = document.querySelector("#distance");
+    const livesText = document.querySelector("#lives");
+    const message = document.querySelector("#message");
+    const messageTitle = document.querySelector("#messageTitle");
+    const messageText = document.querySelector("#messageText");
+    const restartButton = document.querySelector("#restartButton");
+
+    const world = {
+      width: 4200,
+      groundY: 438,
+      finishX: 4000
+    };
+
+    const dino = {
+      x: 72,
+      y: 0,
+      width: 66,
+      height: 78,
+      vx: 0,
+      vy: 0,
+      speed: 5.4,
+      jumpPower: 14,
+      grounded: false,
+      invincible: 0
+    };
+
+    const keys = new Set();
+    const bricks = [
+      { x: 520, y: 382, width: 64, height: 56 },
+      { x: 760, y: 350, width: 72, height: 88 },
+      { x: 1080, y: 382, width: 104, height: 56 },
+      { x: 1430, y: 330, width: 70, height: 108 },
+      { x: 1710, y: 378, width: 140, height: 60 },
+      { x: 2140, y: 354, width: 80, height: 84 },
+      { x: 2460, y: 382, width: 136, height: 56 },
+      { x: 2890, y: 334, width: 86, height: 104 },
+      { x: 3240, y: 382, width: 156, height: 56 },
+      { x: 3590, y: 354, width: 84, height: 84 }
+    ];
+
+    let cameraX = 0;
+    let lives = 3;
+    let state = "ready";
+    let lastTime = 0;
+    let particles = [];
+
+    function resetGame() {
+      dino.x = 72;
+      dino.y = world.groundY - dino.height;
+      dino.vx = 0;
+      dino.vy = 0;
+      dino.grounded = true;
+      dino.invincible = 0;
+      cameraX = 0;
+      lives = 3;
+      particles = [];
+      state = "playing";
+      hideMessage();
+      updateHud();
+    }
+
+    function updateHud() {
+      distanceText.textContent = Math.max(0, Math.floor(dino.x / 10));
+      livesText.textContent = lives;
+    }
+
+    function showMessage(title, text, buttonText) {
+      messageTitle.textContent = title;
+      messageText.textContent = text;
+      restartButton.textContent = buttonText;
+      message.classList.add("is-visible");
+    }
+
+    function hideMessage() {
+      message.classList.remove("is-visible");
+    }
+
+    function rectsOverlap(a, b) {
+      return a.x < b.x + b.width &&
+        a.x + a.width > b.x &&
+        a.y < b.y + b.height &&
+        a.y + a.height > b.y;
+    }
+
+    function hitDino() {
+      if (dino.invincible > 0) return;
+      lives -= 1;
+      dino.invincible = 110;
+      dino.x = Math.max(50, dino.x - 120);
+      dino.vx = -4;
+      dino.vy = -8;
+      dino.grounded = false;
+      burst(dino.x + dino.width / 2, dino.y + dino.height / 2);
+      updateHud();
+
+      if (lives <= 0) {
+        state = "gameover";
+        showMessage("ゲームオーバー", "レンガにぶつかってしまった。もう一度ゴールを目指そう。", "もういちど");
+      }
+    }
+
+    function burst(x, y) {
+      for (let i = 0; i < 18; i += 1) {
+        particles.push({
+          x,
+          y,
+          vx: (Math.random() - 0.5) * 9,
+          vy: -Math.random() * 8 - 2,
+          life: 34,
+          color: i % 2 ? "#d65b3d" : "#f4cf55"
+        });
+      }
+    }
+
+    function updateParticles() {
+      particles = particles.filter((p) => p.life > 0);
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.35;
+        p.life -= 1;
+      }
+    }
+
+    function update() {
+      if (state !== "playing") return;
+
+      const left = keys.has("ArrowLeft") || keys.has("KeyA");
+      const right = keys.has("ArrowRight") || keys.has("KeyD");
+      const jump = keys.has("ArrowUp") || keys.has("Space") || keys.has("KeyW");
+
+      dino.vx = 0;
+      if (left) dino.vx -= dino.speed;
+      if (right) dino.vx += dino.speed;
+      if (jump && dino.grounded) {
+        dino.vy = -dino.jumpPower;
+        dino.grounded = false;
+      }
+
+      dino.x += dino.vx;
+      dino.x = Math.max(22, Math.min(world.finishX + 64, dino.x));
+      dino.vy += 0.64;
+      dino.y += dino.vy;
+
+      if (dino.y + dino.height >= world.groundY) {
+        dino.y = world.groundY - dino.height;
+        dino.vy = 0;
+        dino.grounded = true;
+      }
+
+      const hitBox = {
+        x: dino.x + 12,
+        y: dino.y + 12,
+        width: dino.width - 22,
+        height: dino.height - 14
+      };
+
+      for (const brick of bricks) {
+        if (rectsOverlap(hitBox, brick)) {
+          hitDino();
+          break;
+        }
+      }
+
+      if (dino.invincible > 0) dino.invincible -= 1;
+      if (dino.x >= world.finishX) {
+        state = "clear";
+        showMessage("ゴール!", "恐竜はレンガの道を走り抜けた。クリアおめでとう!", "もういちど");
+      }
+
+      cameraX = Math.max(0, Math.min(world.width - canvas.width, dino.x - 230));
+      updateParticles();
+      updateHud();
+    }
+
+    function drawCloud(x, y, scale) {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.beginPath();
+      ctx.arc(x, y, 18 * scale, 0, Math.PI * 2);
+      ctx.arc(x + 23 * scale, y - 8 * scale, 24 * scale, 0, Math.PI * 2);
+      ctx.arc(x + 50 * scale, y, 18 * scale, 0, Math.PI * 2);
+      ctx.rect(x - 2 * scale, y, 55 * scale, 17 * scale);
+      ctx.fill();
+    }
+
+    function drawBackground() {
+      ctx.fillStyle = "#8fd2f4";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      drawCloud(95 - cameraX * 0.18, 86, 1.2);
+      drawCloud(580 - cameraX * 0.13, 120, 0.95);
+      drawCloud(1080 - cameraX * 0.18, 76, 1.1);
+      drawCloud(1780 - cameraX * 0.13, 124, 0.9);
+
+      ctx.fillStyle = "#6eac51";
+      ctx.fillRect(0, world.groundY, canvas.width, canvas.height - world.groundY);
+      ctx.fillStyle = "#4f8a3d";
+      for (let x = -cameraX % 90; x < canvas.width; x += 90) {
+        ctx.fillRect(x, world.groundY + 28, 48, 8);
+      }
+    }
+
+    function drawBrickWall(brick) {
+      const x = Math.round(brick.x - cameraX);
+      const y = brick.y;
+      ctx.fillStyle = "#b84a35";
+      ctx.fillRect(x, y, brick.width, brick.height);
+      ctx.strokeStyle = "#743021";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x, y, brick.width, brick.height);
+      ctx.lineWidth = 2;
+      for (let row = 18; row < brick.height; row += 20) {
+        ctx.beginPath();
+        ctx.moveTo(x, y + row);
+        ctx.lineTo(x + brick.width, y + row);
+        ctx.stroke();
+      }
+      for (let row = 0; row < brick.height; row += 40) {
+        for (let col = 28; col < brick.width; col += 56) {
+          ctx.beginPath();
+          ctx.moveTo(x + col, y + row);
+          ctx.lineTo(x + col, Math.min(y + row + 20, y + brick.height));
+          ctx.stroke();
+        }
+      }
+    }
+
+    function drawDino() {
+      const x = Math.round(dino.x - cameraX);
+      const y = Math.round(dino.y);
+      if (dino.invincible > 0 && Math.floor(dino.invincible / 7) % 2 === 0) return;
+
+      ctx.fillStyle = "#2c9b58";
+      ctx.strokeStyle = "#176033";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(x + 8, y + 26, 42, 40, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.roundRect(x + 34, y + 8, 30, 28, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(x + 54, y + 18, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#17251a";
+      ctx.beginPath();
+      ctx.arc(x + 56, y + 18, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#2c9b58";
+      ctx.beginPath();
+      ctx.moveTo(x + 10, y + 42);
+      ctx.lineTo(x - 17, y + 31);
+      ctx.lineTo(x + 9, y + 54);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = "#176033";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(x + 22, y + 64);
+      ctx.lineTo(x + 16, y + 76);
+      ctx.moveTo(x + 43, y + 64);
+      ctx.lineTo(x + 50, y + 76);
+      ctx.stroke();
+
+      ctx.fillStyle = "#f8f2d8";
+      ctx.fillRect(x + 61, y + 27, 8, 5);
+    }
+
+    function drawFinish() {
+      const x = world.finishX - cameraX;
+      ctx.fillStyle = "#1d3020";
+      ctx.fillRect(x, 230, 9, world.groundY - 230);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x + 9, 230, 84, 55);
+      ctx.fillStyle = "#111111";
+      const size = 14;
+      for (let row = 0; row < 4; row += 1) {
+        for (let col = 0; col < 6; col += 1) {
+          if ((row + col) % 2 === 0) {
+            ctx.fillRect(x + 9 + col * size, 230 + row * size, size, size);
+          }
+        }
+      }
+    }
+
+    function drawParticles() {
+      for (const p of particles) {
+        ctx.globalAlpha = Math.max(0, p.life / 34);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - cameraX, p.y, 6, 6);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function draw() {
+      drawBackground();
+      drawFinish();
+      for (const brick of bricks) drawBrickWall(brick);
+      drawParticles();
+      drawDino();
+    }
+
+    function loop(time) {
+      if (time - lastTime > 12) {
+        update();
+        draw();
+        lastTime = time;
+      }
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("keydown", (event) => {
+      if (["ArrowLeft", "ArrowRight", "ArrowUp", "Space"].includes(event.code)) {
+        event.preventDefault();
+      }
+      keys.add(event.code);
+      if (state !== "playing" && (event.code === "Enter" || event.code === "Space")) {
+        resetGame();
+      }
+    });
+
+    window.addEventListener("keyup", (event) => {
+      keys.delete(event.code);
+    });
+
+    for (const button of document.querySelectorAll(".control-btn")) {
+      const code = button.dataset.key;
+      button.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        keys.add(code);
+        button.setPointerCapture(event.pointerId);
+      });
+      button.addEventListener("pointerup", () => keys.delete(code));
+      button.addEventListener("pointercancel", () => keys.delete(code));
+      button.addEventListener("pointerleave", () => keys.delete(code));
+    }
+
+    restartButton.addEventListener("click", resetGame);
+
+    dino.y = world.groundY - dino.height;
+    draw();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
